@@ -627,3 +627,33 @@ test('장비: 근원체에서 떨어지고, 더 좋은 등급은 바로 장착, 
   const g0 = s.gold, got = C.gearScrap(s, 4); assert.ok(got.n > 0 && s.gold > g0 && s.sys.gearInv.length === 0);
   const back = C.loadFromString(JSON.stringify(s)).state; assert.deepEqual(back.sys.gearEq, s.sys.gearEq);
 });
+
+test('수사국: 출근, 지원금, 레벨, 토벌, 상점', () => {
+  const s = C.newState(); const d = new Date(2026, 10, 29, 10);
+  assert.deepEqual(C.buAttend(s, d), { xp: 20, coin: 20 });
+  assert.throws(() => C.buAttend(s, d));
+  s.gold = 1e12; C.buDonate(s, 'gold', d); assert.throws(() => C.buDonate(s, 'gold', d));
+  s.gems = 100; C.buDonate(s, 'gem', d); assert.equal(s.gems, 0);
+  assert.equal(s.sys.bu.xp, 110); assert.equal(C.buLv(s).lv, 2);
+  // 토벌: 단계와 보상, 하루 2번
+  const r = C.buRaidEnd(s, 5.5, d); assert.equal(r.tier, 3); assert.equal(r.rw.bcoin, 65);
+  C.buRaidEnd(s, 0, d); assert.throws(() => C.buRaidEnd(s, 1, d));
+  // 다음 날 다시 채워짐
+  C.buRaidEnd(s, 1, new Date(2026, 10, 30, 10));
+  // 상점: 배지 부족, 한도
+  s.sys.bu.coin = 1000; C.buBuy(s, 'gems', d); assert.throws(() => C.buBuy(s, 'gems', d));
+  s.sys.bu.coin = 0; assert.throws(() => C.buBuy(s, 'tix', d));
+  // 저장 정리
+  const t = C.sanitize(JSON.parse(JSON.stringify(s))); assert.equal(t.sys.bu.xp, s.sys.bu.xp);
+  // 레벨 보너스가 능력치에 들어감
+  s.sys.bu.xp = 1e9; assert.equal(C.buLv(s).lv, 30); assert.ok(Math.abs(C.sysBonus(s).수사국.atk - 0.3) < 1e-9);
+});
+
+test('주간 토벌: 하루 3번, 한 주 누적, 단계 보상, 주가 바뀌면 초기화', () => {
+  const s = C.newState(); const d = new Date(2026, 10, 25, 10);   // 수요일
+  C.wkEnd(s, 3, d); C.wkEnd(s, 3, d); C.wkEnd(s, 1, d); assert.throws(() => C.wkEnd(s, 1, d));
+  assert.equal(s.sys.wk.dmg, 7);
+  C.wkClaim(s, 0, d); C.wkClaim(s, 1, d); assert.throws(() => C.wkClaim(s, 2, d)); assert.throws(() => C.wkClaim(s, 0, d));
+  C.wkReset(s, new Date(2026, 11, 1, 10));   // 다음 주 화요일
+  assert.equal(s.sys.wk.dmg, 0); assert.deepEqual(s.sys.wk.got, []); assert.equal(s.sys.wk.n, C.WK_N);
+});

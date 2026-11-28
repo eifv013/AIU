@@ -6,7 +6,7 @@
 /* ---------- 앱 자동 업데이트 (부팅) ----------
  * 앱(APK)은 설치할 때의 게임 파일을 들고 있음. 더 새 버전을 받아 둔 게 있으면(aiu-hotv)
  * 이 문서를 멈추고, 받아 둔 새 게임 파일로 같은 주소(저장 데이터 그대로)에서 다시 그림. */
-window.AIU_VER = '0.38.9';
+window.AIU_VER = '0.39.0';
 window.aiuVerGt = function (a, b) { a = String(a).split('.').map(Number); b = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); } return false; };
 (function () {
   var app = location.protocol === 'https:' && location.hostname === 'localhost';   // 안드로이드 앱 (Capacitor)
@@ -2301,6 +2301,12 @@ html,body{overflow-x:hidden}
 .ec-e{background:var(--s-bg)!important;border:1px solid var(--s-line)!important;border-radius:7px!important}
 .sx-again{border:1px solid #8a6420!important;border-image:none!important;border-radius:8px!important;background:linear-gradient(180deg,var(--s-gold1),var(--s-gold2))!important}
 #quest{height:44px!important;background:rgba(14,18,30,.72)!important}#quest .qr img,#quest .qr .ic{max-width:26px;max-height:26px}   /* 세나 키우기처럼 퀘스트 띠를 조금 작고 옅게 */
+.bu-lv{display:grid;gap:4px;margin:4px 0 8px}.bu-lv em{font:600 12px 'IBM Plex Sans KR';color:#7ee08a;font-style:normal}
+.bu-tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:4px 0 10px}.bu-tiers span{display:grid;justify-items:center;gap:1px;padding:5px 2px;border:1px solid var(--s-line);border-radius:7px;background:var(--s-bg)}
+.bu-tiers span.on{border-color:#d4ab55;background:#2a2412}.bu-tiers b{font:700 12px 'IBM Plex Sans KR';color:#eef1f8}.bu-tiers small{font:500 10.5px 'IBM Plex Sans KR';color:#9aa6c2}.bu-tiers em{display:flex;align-items:center;gap:2px;font:600 10.5px 'IBM Plex Sans KR';font-style:normal;color:#dfe5f3}.bu-tiers .ic{width:13px;height:13px}
+.sy-h.sm{margin-top:4px}.sy-h.sm span{font:500 11px 'IBM Plex Sans KR';color:#9aa6c2}
+.wk-go{width:100%;height:44px;margin:0 0 8px}.rs-sub{margin:4px 0 8px;text-align:center;font:600 13px/1.5 'IBM Plex Sans KR';color:#dfe5f3}
+.bu-rec{width:100%;height:38px;margin:2px 0 10px}.rec-l{display:grid;gap:0;margin:4px 0 12px;border-top:1px solid var(--s-line)}.rec-l>div{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid var(--s-line)}.rec-l .ic{width:20px;height:20px}.rec-l span{font:600 13px 'IBM Plex Sans KR';color:#c9d3ee;text-align:left}.rec-l b{font:700 14px 'IBM Plex Sans KR';color:#fff}
 </style>
 </head>
 <body>
@@ -3415,6 +3421,7 @@ html,body{overflow-x:hidden}
     if (r.med) state.med = (state.med || 0) + clampInt(r.med, 0, 1e6, 0);   // 구급상자
     if (r.shard && state.heroes[r.shard]) state.heroes[r.shard].shards += clampInt(r.n, 0, 1e6, 0);   // 요원 조각
     if (r.snack && state.sys) state.sys.snack += clampInt(r.snack, 0, 1e6, 0);   // 파트너 간식
+    if (r.bcoin && state.sys && state.sys.bu) state.sys.bu.coin += clampInt(r.bcoin, 0, 1e6, 0);   // 수사국 배지
     return r;
   }
   /** 일일 출동 성공 (입장 1회 씀, 처음 깬 단계면 최고 단계 올림). 상태를 직접 바꾸고 보상 반환 */
@@ -4115,7 +4122,7 @@ html,body{overflow-x:hidden}
    * ===================================================================== */
   /** 시스템 함수는 시각을 Date나 숫자(ms)로 받음 */
   const toDate = n => n instanceof Date ? n : new Date(isNum(n) ? n : Date.now());
-  const SYS_OPEN = { trait: 51, gear: 121, lab: 201, aid: 301, spec: 151, duel: 251, base: 101, hunt: 181, search: 261, pet: 401, relic: 301, rep: 1, seal: 301 };
+  const SYS_OPEN = { trait: 51, gear: 121, lab: 201, aid: 301, spec: 151, duel: 251, base: 101, hunt: 181, search: 261, pet: 401, relic: 301, rep: 1, seal: 301, bu: 81, wk: 121 };
   function sysOpen(state, k) { return (state.stage || 1) >= (SYS_OPEN[k] || 1); }
   /** 팀 전투력 (화면과 같은 공식) */
   function corePower(state) {
@@ -4482,10 +4489,85 @@ html,body{overflow-x:hidden}
     for (; i < WHEEL.length - 1; i++) { r -= WHEEL[i].w; if (r < 0) break; }
     return { i, rw: giveReward(state, { ...WHEEL[i].rw }) };
   }
+  /* ---------- 수사국 (세나 키우기 길드 자리, 서버 없이 혼자 키움) ----------
+   * 수사국 레벨: 출근, 지원금, 수사국 토벌로 공적을 쌓아 올림. 레벨마다 팀 공격력과 생명력 +1% (최대 30레벨)
+   * 수사국 배지: 같은 활동으로 받고 수사국 상점에서 씀
+   * 수사국 토벌: 하루 2번, 30초 동안 쓰러지지 않는 근원체에게 준 피해로 보상 단계가 정해짐 (세나 길드 보스처럼) */
+  const BU_MAX = 30, BU_RAID_N = 2, BU_GEM_DON = 100;
+  const BU_RAID_TIERS = [1, 3, 5, 8, 12, 18, 25];   // 근원체(최고 스테이지 -20 기준) 체력을 몇 배 깎았는지. 보통 5~8배
+  const BU_SHOP = [
+    { id: 'ptix', name: '정예 호출권', rw: { ptix: 1 }, cost: 150, lim: 2 },
+    { id: 'tix',  name: '호출권 10장', rw: { tix: 10 }, cost: 60, lim: 3 },
+    { id: 'gems', name: '보석 50개', rw: { gems: 50 }, cost: 100, lim: 1 },
+    { id: 'snack', name: '파트너 간식 20개', rw: { snack: 20 }, cost: 40, lim: 3 },
+    { id: 'med', name: '구급상자 5개', rw: { med: 5 }, cost: 50, lim: 2 },
+    { id: 'gold', name: '골드 꾸러미', rw: { gold: 1 }, cost: 30, lim: 5 },
+  ];
+  function buNeed(lv) { return 100 * lv; }   // lv → lv+1 에 필요한 공적
+  function buLv(state) { let xp = state.sys.bu.xp, lv = 1; while (lv < BU_MAX && xp >= buNeed(lv)) { xp -= buNeed(lv); lv++; } return { lv, cur: lv >= BU_MAX ? 0 : xp, need: lv >= BU_MAX ? 0 : buNeed(lv) }; }
+  function buDay(state, now) {
+    const B = state.sys.bu, k = dayKey(toDate(now));
+    if (B.day !== k) { B.day = k; B.att = false; B.don = { gold: false, gem: false }; B.raidN = BU_RAID_N; B.buy = {}; }
+    return B;
+  }
+  function buGain(state, xp, coin) { const B = state.sys.bu; B.xp = Math.min(1e9, B.xp + xp); B.coin = Math.min(1e9, B.coin + coin); }
+  function buAttend(state, now) { const B = buDay(state, now); if (B.att) throw new RangeError('오늘은 이미 출근했어요'); B.att = true; buGain(state, 20, 20); return { xp: 20, coin: 20 }; }
+  function buGoldCost(state) { return Math.floor(killGold(state.stage) * 300); }
+  function buDonate(state, kind, now) {
+    const B = buDay(state, now);
+    if (kind !== 'gold' && kind !== 'gem') throw new RangeError('알 수 없는 지원금');
+    if (B.don[kind]) throw new RangeError('오늘은 이미 냈어요');
+    if (kind === 'gold') { const c = buGoldCost(state); if (state.gold < c) throw new RangeError('골드가 부족해요'); state.gold -= c; B.don.gold = true; buGain(state, 30, 30); return { xp: 30, coin: 30 }; }
+    if (!spendGems(state, BU_GEM_DON)) throw new RangeError('보석이 부족해요');
+    B.don.gem = true; buGain(state, 60, 60); return { xp: 60, coin: 60 };
+  }
+  /** 토벌 결과 단계 (0~7): 준 피해 ÷ 근원체 체력 */
+  function buRaidTier(ratio) { let t = 0; for (const x of BU_RAID_TIERS) if (ratio >= x) t++; return t; }
+  function buRaidReward(tier) { return { coin: 20 + 15 * tier, xp: 10 + 10 * tier, gems: 10 * tier }; }
+  function buRaidCheck(state, now) { const B = buDay(state, now); if (B.raidN <= 0) throw new RangeError('오늘 토벌 횟수를 다 썼어요'); return B; }
+  function buRaidEnd(state, ratio, now) {
+    const B = buRaidCheck(state, now); B.raidN--;
+    const t = buRaidTier(ratio), r = buRaidReward(t);
+    B.best = Math.max(B.best || 0, ratio); buGain(state, r.xp, r.coin); if (r.gems) state.gems += r.gems;
+    return { tier: t, rw: { bcoin: r.coin, gems: r.gems } };
+  }
+  function buShopLeft(state, id, now) { const B = buDay(state, now), x = BU_SHOP.find(y => y.id === id); return x ? x.lim - (B.buy[id] || 0) : 0; }
+  function buBuy(state, id, now) {
+    const x = BU_SHOP.find(y => y.id === id); if (!x) throw new RangeError('없는 상품');
+    const B = buDay(state, now);
+    if (buShopLeft(state, id, now) <= 0) throw new RangeError('오늘 구매 한도를 채웠어요');
+    if (B.coin < x.cost) throw new RangeError('수사국 배지가 부족해요');
+    B.coin -= x.cost; B.buy[id] = (B.buy[id] || 0) + 1;
+    const rw = { ...x.rw }; if (rw.gold) rw.gold = Math.floor(killGold(state.stage) * 400);
+    return giveReward(state, rw);
+  }
+
+  /* ---------- 주간 토벌 (세나 키우기 월드 보스 자리) ----------
+   * 하루 3번 도전, 한 주 동안 준 피해(근원체 체력 몇 배)를 모아 단계별 보상. 월요일 0시에 새로 시작 */
+  const WK_N = 3;
+  const WK_GOALS = [
+    { need: 2, rw: { gems: 50 } }, { need: 6, rw: { tix: 20 } }, { need: 12, rw: { gems: 100 } }, { need: 24, rw: { ptix: 2 } },
+    { need: 40, rw: { gems: 200 } }, { need: 70, rw: { ptix: 3 } }, { need: 110, rw: { gems: 300 } }, { need: 160, rw: { ptix: 5 } },
+  ];
+  function wkReset(state, now) {
+    const W = state.sys.wk, d = toDate(now), wk = weekKey(d), k = dayKey(d);
+    if (W.wk !== wk) { W.wk = wk; W.dmg = 0; W.got = []; W.best = 0; }
+    if (W.day !== k) { W.day = k; W.n = WK_N; }
+    return W;
+  }
+  function wkCheck(state, now) { const W = wkReset(state, now); if (W.n <= 0) throw new RangeError('오늘 도전 횟수를 다 썼어요'); return W; }
+  function wkEnd(state, ratio, now) { const W = wkCheck(state, now); W.n--; const r = Math.max(0, Math.min(1e6, ratio)); W.dmg += r; W.best = Math.max(W.best, r); return { ratio: r, total: W.dmg }; }
+  function wkClaim(state, i, now) {
+    const W = wkReset(state, now), g = WK_GOALS[i]; if (!g) throw new RangeError('없는 보상');
+    if (W.got.includes(i)) throw new RangeError('이미 받았어요'); if (W.dmg < g.need) throw new RangeError('아직 피해가 모자라요');
+    W.got.push(i); return giveReward(state, { ...g.rw });
+  }
+
   /** 새 상태 / 저장 불러오기 */
   function newSys() { return { wheel: { day: '', n: 0 }, snack: 0, gearInv: [], gearEq: {}, gearN: 0, trait: {}, gear: {}, lab: { lv: {}, cur: null, end: 0 }, aid: { lv: 0, xp: 0, day: '', n: 0 }, food: { id: null, end: 0, ad: false },
     hunt: { day: '', ids: [], p: {}, got: [] }, rep: 0, search: {}, spec: { day: '', keys: { shard: SPEC_KEYS, elite: SPEC_KEYS }, best: {} },
-    duel: { day: '', keys: DUEL_KEYS, score: 1000, win: 0 }, pet: { own: {}, eq: null }, relic: {}, seal: {}, sealP: 0 }; }
+    duel: { day: '', keys: DUEL_KEYS, score: 1000, win: 0 }, pet: { own: {}, eq: null }, relic: {}, seal: {}, sealP: 0,
+      bu: { xp: 0, coin: 0, day: '', att: false, don: { gold: false, gem: false }, raidN: BU_RAID_N, best: 0, buy: {} }, wk: { wk: '', day: '', n: WK_N, dmg: 0, got: [], best: 0 } }; }
   function sanitizeSys(raw) {
     const s = newSys(); if (!raw || typeof raw !== 'object') return s;
     const lvMap = (o, list, max) => { const r = {}; if (o && typeof o === 'object') for (const x of list) if (isNum(o[x.id])) r[x.id] = clampInt(o[x.id], 0, max || 1e6, 0); return r; };
@@ -4503,6 +4585,11 @@ html,body{overflow-x:hidden}
     s.snack = clampInt(raw.snack, 0, 1e9, 0);
     if (raw.wheel) s.wheel = { day: String(raw.wheel.day || ''), n: clampInt(raw.wheel.n, 0, WHEEL_FREE, 0) };
     s.sealP = clampInt(raw.sealP, 0, 1e9, 0);
+    if (raw.bu && typeof raw.bu === 'object') { const b = raw.bu, B = s.bu; B.xp = clampInt(b.xp, 0, 1e9, 0); B.coin = clampInt(b.coin, 0, 1e9, 0); B.day = String(b.day || ''); B.att = b.att === true;
+      B.don = { gold: !!(b.don && b.don.gold === true), gem: !!(b.don && b.don.gem === true) }; B.raidN = clampInt(b.raidN, 0, BU_RAID_N, BU_RAID_N); B.best = isNum(b.best) ? Math.max(0, Math.min(1e6, b.best)) : 0;
+      if (b.buy && typeof b.buy === 'object') for (const x of BU_SHOP) if (isNum(b.buy[x.id])) B.buy[x.id] = clampInt(b.buy[x.id], 0, x.lim, 0); }
+    if (raw.wk && typeof raw.wk === 'object') { const w = raw.wk, W = s.wk; W.wk = String(w.wk || ''); W.day = String(w.day || ''); W.n = clampInt(w.n, 0, WK_N, WK_N); W.dmg = isNum(w.dmg) ? Math.max(0, Math.min(1e9, w.dmg)) : 0;
+      W.got = Array.isArray(w.got) ? [...new Set(w.got.filter(i => Number.isInteger(i) && WK_GOALS[i]))] : []; W.best = isNum(w.best) ? Math.max(0, Math.min(1e6, w.best)) : 0; }
     const okIt = x => x && GEAR.some(g => g.id === x.slot) && isNum(x.grade) && GEAR_OPT.includes(x.opt) && isNum(x.ov) && isNum(x.u);
     const fixIt = x => ({ u: clampInt(x.u, 1, 1e9, 1), slot: x.slot, grade: clampInt(x.grade, 0, 4, 0), opt: x.opt, ov: Math.min(1, Math.max(0, x.ov)) });
     s.gearInv = Array.isArray(raw.gearInv) ? raw.gearInv.filter(okIt).map(fixIt).slice(0, GEAR_INV_MAX) : [];
@@ -4512,12 +4599,13 @@ html,body{overflow-x:hidden}
   }
   /** 새 콘텐츠가 주는 능력치 (statBonus 출처) */
   function sysBonus(state, now = Date.now()) {
-    const o = { 특성: {}, 장비: {}, 연구: {}, 후원: {}, 아지트: {}, 평판: {}, 파트너: {}, 유물: {}, '봉인 파편': {} }, Y = state.sys; if (!Y) return o;
+    const o = { 특성: {}, 장비: {}, 연구: {}, 후원: {}, 수사국: {}, 아지트: {}, 평판: {}, 파트너: {}, 유물: {}, '봉인 파편': {} }, Y = state.sys; if (!Y) return o;
     const add = (g, k, v) => { if (v) g[k] = (g[k] || 0) + v; };
     for (const t of TRAITS) add(o.특성, t.stat, t.per * (Y.trait[t.id] || 0));
     for (const g of GEAR) { const b = gearSlotBonus(state, g.id); for (const k in b) add(o.장비, k, b[k]); }
     for (const l of LABS) add(o.연구, l.stat, l.per * (Y.lab.lv[l.id] || 0));
     add(o.후원, 'atk', 0.02 * Y.aid.lv); add(o.후원, 'hp', 0.02 * Y.aid.lv);
+    if (Y.bu) { const bl = buLv(state).lv; add(o.수사국, 'atk', 0.01 * bl); add(o.수사국, 'hp', 0.01 * bl); }
     const f = foodOn(state, now); if (f) add(o.아지트, f.stat, f.v);
     add(o.평판, 'gold', 0.01 * repLv(state)); add(o.평판, 'atk', 0.01 * repLv(state));
     for (const p of PETS) { const w = Y.pet.own[p.id]; if (w) add(o.파트너, p.stat, petVal(p.id, w.lv, w.plv) * (Y.pet.eq === p.id ? 1 : 0.1)); }
@@ -4536,6 +4624,7 @@ html,body{overflow-x:hidden}
     WHEEL, WHEEL_FREE, WHEEL_GEMS, wheelLeft, wheelSpin, specStage, specCheck, specClear, specSweep, duelStage, duelCheck, duelResult, HUNTS, huntReset, huntReward, huntClaim, REP_STEP, repLv, repTitle, SEARCHES, searchReward, searchStart, searchClaim, SPECS, SPEC_KEYS, specReq, specKeys, specReward, specRun,
     DUEL_KEYS, DUEL_TIERS, duelTier, duelKeys, duelFoes, duelFight, PETS, PET_RATE, PET_COST, PET_MAX, PET_LV_MAX, petVal, petSnackNeed, petLevelUp, petSummon, petEquip, RELICS, RELIC_RATE, RELIC_COST, RELIC_MAX, relicVal, relicSummon,
     SEALS, sealNeed, sealDrop, sealUp, newSys, sanitizeSys, sysBonus,
+    BU_MAX, BU_RAID_N, BU_GEM_DON, BU_RAID_TIERS, BU_SHOP, buNeed, buLv, buDay, buAttend, buGoldCost, buDonate, buRaidTier, buRaidReward, buRaidCheck, buRaidEnd, buShopLeft, buBuy, WK_N, WK_GOALS, wkReset, wkCheck, wkEnd, wkClaim,
     skillGrow, skillOf, SKILL_GROW, heroDef, defCut, heroDodge, heroRegen, REGEN, heroLvCap, heroLvCost, heroLvCostBulk, heroLvAffordable, upgradeCost, upCap, upCost, tstepOf, tstepProg, tstepCost, tstepUp, TSTEP, starNeed, STAR_NEED,
     partyDps, offlineReward, summon, summonLevel, summonRates, doSummon, summonMaxN, addTickets, shopItem, STREAK, streakClaim, GOLD_PACKS, goldPackCount, goldPackBuy, PLANS, planById, planLeft, planBuy, planClaim, levelReward, applySummon, pickupRemainSec, formatRemain,
     newState, cloneState, sanitize, loadFromString, QUESTS, GUIDE, questAt, questAdd, questClaim,
@@ -5217,8 +5306,9 @@ function startChal(kind, id, lv) {
   if (R.chal) return toast('이미 작전 중이에요');
   if (R.boss) return toast('근원체 봉쇄가 끝난 뒤 작전을 시작할 수 있어요');
   if (!alive().length) return toast('요원이 회복한 뒤 작전을 시작할 수 있어요');
-  const eq = kind === 'tower' ? C.towerStage(lv) : kind === 'spec' ? C.specStage(lv) : kind === 'duel' ? C.duelStage(S, id) : C.dungeonStage(id, lv);
-  const name = kind === 'tower' ? `균열 심층 ${lv}층` : kind === 'spec' ? `${C.SPECS.find(x => x.id === id).name} ${lv}단계` : kind === 'duel' ? `모의 대련: ${C.duelFoes(S)[id].name}` : `${C.dungeonById(id).name} ${lv}단계`;
+  const raid = kind === 'braid' || kind === 'wraid';   // 토벌: 쓰러지지 않는 근원체에게 30초 동안 준 피해로 결과가 정해짐
+  const eq = raid ? Math.max(1, S.stage - 20) : kind === 'tower' ? C.towerStage(lv) : kind === 'spec' ? C.specStage(lv) : kind === 'duel' ? C.duelStage(S, id) : C.dungeonStage(id, lv);
+  const name = kind === 'braid' ? '수사국 토벌' : kind === 'wraid' ? '주간 토벌' : kind === 'tower' ? `균열 심층 ${lv}층` : kind === 'spec' ? `${C.SPECS.find(x => x.id === id).name} ${lv}단계` : kind === 'duel' ? `모의 대련: ${C.duelFoes(S)[id].name}` : `${C.dungeonById(id).name} ${lv}단계`;
   R.chal = { kind, id, lv, eq, name };
   // 작전에 들어가면 메뉴 창을 내리고 전투 화면을 보여 줌 (세나 키우기처럼)
   $('app').classList.add('folded'); for (const x of $('tabs').children) x.classList.remove('on');
@@ -5229,7 +5319,7 @@ function startChal(kind, id, lv) {
   for (const h of team()) Object.assign(R.heroes[h.id], formSlot(h.id), { cd: Math.min(R.heroes[h.id].cd, h.skill.cd * 0.3) });
   const a = R.heading, p = { x: R.A.x + Math.cos(a) * 200, y: R.A.y + Math.sin(a) * 200 }; keepIn(p, 120);
   const b = mkEnemy('boss', p.x, p.y, true);
-  b.hp = b.max = C.chalHp(eq); b.atk = C.chalAtk(eq); b.home = { ...p }; b.wt = 0; b.aggro = true;
+  b.hp = b.max = C.chalHp(eq) * (raid ? 1e6 : 1); b.unit = C.chalHp(eq); b.raid = raid; b.atk = C.chalAtk(eq) * (raid ? 0.6 : 1); b.home = { ...p }; b.wt = 0; b.aggro = true;
   b.chap = kind === 'tower' || kind === 'duel' ? 2 : kind === 'spec' ? 1 : id === 'bounty' ? 0 : id === 'training' ? 2 : 1; b.label = name;
   R.boss = b; R.enemies.push(b); R.bossT = C.CONST.CHAL_TIME;
   banner(name); updateUI();
@@ -5249,8 +5339,18 @@ function restoreField() {
 function chalEnd(win, reason) {
   const ch = R.chal; if (!ch || ch.done) return;
   ch.done = true;
+  const rb = R.boss, ratio = rb && rb.raid ? (rb.max - Math.max(0, rb.hp)) / rb.unit : 0;
   R.enemies = R.enemies.filter(en => en !== R.boss); R.boss = null;
   let rw = null;
+  if (ch.kind === 'braid' || ch.kind === 'wraid') {   // 토벌은 이기고 지는 것 없이 준 피해로 끝
+    try {
+      if (ch.kind === 'braid') { const r = C.buRaidEnd(S, ratio, new Date()); showResult('gift', `수사국 토벌 ${r.tier}단계`, `<p class="rs-sub">준 피해: 근원체 체력 ${ratio.toFixed(1)}배</p>` + rwTiles(r.rw)); }
+      else { const r = C.wkEnd(S, ratio, new Date()); showResult('gift', '주간 토벌 끝', `<p class="rs-sub">준 피해: 근원체 체력 ${r.ratio.toFixed(1)}배<br>이번 주 누적 ${r.total.toFixed(1)}배</p>`); }
+    } catch (e) { toast(e.message); }
+    writeSave(); renderPanel();
+    setTimeout(() => { R.chal = null; R.wipe = 0; restoreField(); renderPanel(); updateUI(); }, 1600);
+    return;
+  }
   try {
     if (ch.kind === 'duel') { const r = C.duelResult(S, ch.id, win, new Date()); rw = r.rw; ch.name = `${ch.name} ${win ? '승리' : '패배'} (${r.pts > 0 ? '+' : ''}${r.pts}점)`; }
     else if (win) rw = ch.kind === 'tower' ? C.clearTower(S) : ch.kind === 'spec' ? C.specClear(S, ch.id, ch.lv, new Date()) : C.clearDungeon(S, ch.id, ch.lv);
@@ -5990,8 +6090,10 @@ function drawBossBar() {
   const b = R.boss, x = 12, y = hudBottom() + 8, w = W - 78, h = 14;   // 프로필과 스테이지 칸 아래, 오른쪽 아이콘을 피해서
   g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(x - 2, y - 2, w + 4, h + 22);
   g.fillStyle = '#3a0c0c'; g.fillRect(x, y + 18, w, h);
-  g.fillStyle = '#e84a3a'; g.fillRect(x, y + 18, w * Math.max(0, b.hp / b.max), h);
-  g.textAlign = 'left'; g.font = '14px "Black Han Sans"'; g.fillStyle = '#fff'; g.fillText(b.label || theme().boss, x + 2, y + 13);
+  // 토벌: 체력 한 줄(=근원체 체력 1배)씩 깎이고 줄 수가 쌓임 (세나 키우기 길드 보스처럼 x배 표시)
+  const rr = b.raid ? (b.max - b.hp) / b.unit : 0;
+  g.fillStyle = '#e84a3a'; g.fillRect(x, y + 18, w * Math.max(0, b.raid ? 1 - rr % 1 : b.hp / b.max), h);
+  g.textAlign = 'left'; g.font = '14px "Black Han Sans"'; g.fillStyle = '#fff'; g.fillText(b.raid ? `${b.label}  피해 ${rr.toFixed(1)}배` : (b.label || theme().boss), x + 2, y + 13);
   g.textAlign = 'right'; g.fillStyle = R.bossT < 10 ? '#ff6b5b' : '#ffd98a'; g.fillText(`${Math.ceil(R.bossT)}초`, x + w - 2, y + 13);
 }
 
@@ -6063,7 +6165,8 @@ function updateUI() {
   $('gems').textContent = C.formatNum(C.gemTotal(S));
   const bar = $('prog').firstElementChild, lab = $('prog').lastElementChild;
   if (C.dailyReset(S, new Date()) && tab === 'run') renderPanel();   // 0시가 지나면 입장 횟수와 임무 새로
-  if (R.boss) { bar.className = 'boss'; bar.style.width = (100 * Math.max(0, R.boss.hp / R.boss.max)) + '%'; lab.textContent = R.chal ? '작전' : '봉쇄 작전'; }
+  if (R.boss && R.boss.raid) { const rr = (R.boss.max - R.boss.hp) / R.boss.unit; bar.className = 'boss'; bar.style.width = (100 * Math.max(0, 1 - rr % 1)) + '%'; lab.textContent = '토벌'; }
+  else if (R.boss) { bar.className = 'boss'; bar.style.width = (100 * Math.max(0, R.boss.hp / R.boss.max)) + '%'; lab.textContent = R.chal ? '작전' : '봉쇄 작전'; }
   else if (R.chal) { bar.className = ''; bar.style.width = '100%'; lab.textContent = '작전'; }
   else if (S.farming) { bar.className = ''; bar.style.width = '100%'; lab.textContent = '구역 순찰'; }
   else { bar.className = ''; bar.style.width = (100 * S.kills / C.CONST.WAVE_KILLS) + '%'; lab.textContent = `${S.kills} / ${C.CONST.WAVE_KILLS}`; }
@@ -6134,7 +6237,7 @@ const APP_VERSION = window.AIU_VER;   // 버전은 로딩 화면이 아니라 �
 const ICMAP = { sword: 's_atk', target: 's_crit', auto: 'b_auto', gear: 'side_set', heart: 's_hp' };
 const icon = n => { const k = 'ic_' + (ICMAP[n] || n); return ART[k] ? `<img class="ic" src="${ART[k]}" alt="">` : `<svg class="ic"><use href="#i-${n}"/></svg>`; };
 /** 보상 글자: '보석 100', '경험치 300' 처럼 */
-function rwText(r) { const L = { gold: '골드', exp: '경험치', gems: '보석', tix: '호출권', ptix: '정예 호출권', snack: '간식' }; return Object.entries(r).filter(([k, v]) => L[k] && v).map(([k, v]) => `${L[k]} ${C.formatNum(v)}`).join(', '); }
+function rwText(r) { const L = { gold: '골드', exp: '경험치', gems: '보석', tix: '호출권', ptix: '정예 호출권', snack: '간식', med: '구급상자', bcoin: '수사국 배지' }; return Object.entries(r).filter(([k, v]) => L[k] && v).map(([k, v]) => `${L[k]} ${C.formatNum(v)}`).join(', '); }
 /** 기술 설명. k = 별을 반영한 기술 수치. 숫자는 연두색, 상태 이름은 초록색 (세나 키우기 기술 설명처럼) */
 function skillText(h, k) {
   k = k || h.skill;
@@ -6371,7 +6474,7 @@ function updatePanel() {
   // 탭 알림 점: 할 수 있는 강화가 있을 때
   $('dotHero').style.display = team().some(h => C.heroLvCost(S.heroes[h.id].lv) <= S.exp || S.heroes[h.id].shards >= C.starNeed(S.heroes[h.id].stars, h.grade)) && !$('app').classList.contains('herofull') ? 'block' : 'none';
   $('dotRun').style.display = runAlert() && (tab !== 'run' || $('app').classList.contains('folded')) ? 'block' : 'none';
-  C.misReset(S, new Date()); $('dotMis').style.display = misAlertAll() ? 'block' : 'none';
+  C.misReset(S, new Date()); $('dotMis').style.display = misAlertAll() || buAlert() ? 'block' : 'none';
   $('dotAtt').style.display = C.canAttend(S, new Date()) ? 'block' : 'none';
   if ($('sideMis')) updateRun(modalEl);   // 임무 창이 열려 있으면 진행 갱신
   $('dotTrain').style.display = C.UPGRADES.some(u => C.upCost(S, u.id, S.up[u.id]) <= S.gold || (C.tstepProg(S).ready && C.tstepCost(S) <= S.gold)) && (tab !== 'train' || $('app').classList.contains('folded')) ? 'block' : 'none';
@@ -6389,7 +6492,7 @@ function diffTag(eq) {
   return r >= 1.6 ? '<em class="df ez">쉬움</em>' : r >= 0.8 ? '<em class="df md">보통</em>' : '<em class="df hd">어려움</em>';
 }
 /** 탭 알림 점: 소탕할 수 있는 입장이 남았거나, 받을 임무나 출석 보상이 있을 때 */
-function runAlert() { return C.DUNGEONS.some(d => S.keys[d.id] > 0 && S.dbest[d.id] > 0); }   // 소탕할 수 있는 출동이 남았으면
+function runAlert() { if (C.DUNGEONS.some(d => S.keys[d.id] > 0 && S.dbest[d.id] > 0)) return true; if (!C.sysOpen(S, 'wk')) return false; const W = C.wkReset(S, new Date()); return W.n > 0 || C.WK_GOALS.some((g, i) => W.dmg >= g.need && !W.got.includes(i)); }   // 소탕할 수 있는 출동이 남았으면
 function renderRun(P) {
   if (subSel.run === 'rift') return riftPanel(P);
   // 출동 탭은 세나 키우기 던전 화면처럼 출동만. 일일 임무와 출석은 전투 화면 왼쪽 아이콘으로 옮김
@@ -6479,6 +6582,8 @@ const misClick = async e => {
 };
 modalEl.addEventListener('click', misClick);
 $('panel').addEventListener('click', e => { if (tab !== 'mis') return; misInPanel = true; Promise.resolve(misClick(e)).finally(() => { misInPanel = false; }); });
+/** 수사국: 오늘 출근 전이거나 토벌이 남았으면 아지트 탭에 느낌표 */
+const buAlert = () => { if (!C.sysOpen(S, 'bu')) return false; const B = C.buDay(S, new Date()); return !B.att || B.raidN > 0; };
 const misAlertAll = () => misAlert() || C.misReadyCount(S, 'w') > 0 || C.misReadyCount(S, 'm') > 0 || C.misReadyCount(S, 'r') > 0 || C.mpassReady(S).length > 0;
 const misAlert = () => C.MISSIONS.some((m, i) => !S.daily.got.includes(i) && (S.daily.p[m.kind] || 0) >= m.need) || (!S.daily.bonus && S.daily.got.length === C.MISSIONS.length);
 /* 일일 출동 창: 단계 고르기, 보상, 난이도, 소탕과 도전 */
@@ -7335,7 +7440,7 @@ function showResult(kind, title, body) {
 $('res').addEventListener('click', () => { $('res').classList.remove('on'); const d = resDone; resDone = null; d && d(); });
 /** 보상 칸 여러 개 (아이콘 + 수량) */
 function rwTiles(r) {
-  const I = { gold: 'gold', exp: 'exp', gems: 'gem', tix: 'tix', ptix: 'ptix', g2: 'g2', e2: 'e2', med: 'med', snack: 'snack' };
+  const I = { gold: 'gold', exp: 'exp', gems: 'gem', tix: 'tix', ptix: 'ptix', g2: 'g2', e2: 'e2', med: 'med', snack: 'snack', bcoin: 'e_badge' };
   const t = Object.entries(r).filter(([k, v]) => I[k] && v).map(([k, v], i) => `<div class="rs-it" style="animation-delay:${i * 0.08}s">${icon(I[k])}<span>${C.formatNum(v)}</span></div>`);
   if (r.shard) t.push(`<div class="rs-it"><img src="${portrait(r.shard)}" alt=""><span>조각 ${r.n}</span></div>`);
   return `<div class="rs-items">${t.join('')}</div>`;
@@ -7828,15 +7933,15 @@ modalEl.addEventListener('click', e => {
 const SUBS = {
   bag: [['all', '전체'], ['misc', '잡화'], ['sup', '보급품'], ['medi', '의약품'], ['evi', '증거품', 201]],
   train: [['up', '수사력'], ['trait', '특성', 51], ['gear', '장비', 121], ['lab', '연구', 201], ['aid', '후원', 301]],
-  run: [['daily', '일일 작전'], ['spec', '특수 작전', 151], ['duel', '모의 대련', 251], ['rift', '균열 심층']],
-  mis: [['base', '아지트', 101], ['mis', '임무'], ['hunt', '현상 의뢰', 181], ['search', '수색', 261]],
+  run: [['daily', '일일 작전'], ['spec', '특수 작전', 151], ['duel', '모의 대련', 251], ['wk', '주간 토벌', 121], ['rift', '균열 심층']],
+  mis: [['base', '아지트', 101], ['mis', '임무'], ['bu', '수사국', 81], ['hunt', '현상 의뢰', 181], ['search', '수색', 261]],
   summon: [['summon', '호출'], ['shop', '상점'], ['daily', '일일 상점'], ['gems', '재화'], ['month', '정기권']],
 };
 const subSel = { bag: 'all', train: 'up', run: 'daily', mis: 'mis', summon: 'summon' };
 let sumTop = 'agent', misInPanel = false;
-const SUB_READY = { bag: ['all', 'misc', 'sup', 'medi', 'evi'], train: ['up', 'trait', 'gear', 'lab', 'aid'], run: ['daily', 'rift', 'spec', 'duel'], mis: ['mis', 'base', 'hunt', 'search'], summon: ['summon', 'shop', 'daily', 'gems', 'month'] };
+const SUB_READY = { bag: ['all', 'misc', 'sup', 'medi', 'evi'], train: ['up', 'trait', 'gear', 'lab', 'aid'], run: ['daily', 'rift', 'spec', 'duel', 'wk'], mis: ['mis', 'base', 'bu', 'hunt', 'search'], summon: ['summon', 'shop', 'daily', 'gems', 'month'] };
 /** 새 콘텐츠 화면 (메뉴, 아래 탭 → 화면) */
-const SYS_VIEW = { train: { trait: traitHtml, gear: gearHtml, lab: labHtml, aid: aidHtml }, run: { spec: specHtml, duel: duelHtml }, mis: { base: baseHtml, hunt: huntHtml, search: searchHtml }, bag: { evi: eviHtml } };
+const SYS_VIEW = { train: { trait: traitHtml, gear: gearHtml, lab: labHtml, aid: aidHtml }, run: { spec: specHtml, duel: duelHtml, wk: wkHtml }, mis: { base: baseHtml, bu: buHtml, hunt: huntHtml, search: searchHtml }, bag: { evi: eviHtml } };
 function subSoon(t) { const it = SUBS[t].find(x => x[0] === subSel[t]); return `<div class="soon"><b>${it[1]}</b><p>준비 중인 기능이에요. 다음 업데이트에서 열려요.</p></div>` + subBar(t); }
 function subBar(t) {
   return `<div class="psub">${SUBS[t].map(([k, n, lock]) => { const lk = lock && S.stage < lock;
@@ -8787,6 +8892,7 @@ try { if (localStorage.getItem('aiu-side') !== '0') $('side').classList.add('fol
 
 /* ---------- 소식 (업데이트 내역) ---------- */
 const NEWS = [
+  ['0.39.0', '11월 29일', ['수사국이 생겼어요 (아지트, 81스테이지). 출근, 지원금, 수사국 토벌로 레벨을 올리면 팀 공격력과 생명력이 올라요', '수사국 배지로 수사국 상점에서 호출권, 보석, 간식을 살 수 있어요', '주간 토벌이 생겼어요 (작전, 121스테이지). 한 주 동안 준 피해를 모아 보상을 받아요']],
   ['0.38.9', '11월 29일', ['퀘스트 띠를 조금 작고 옅게 바꿨어요', '요원 상세의 생명력 회복이 작은 값도 소수점으로 보여요']],
   ['0.38.8', '11월 29일', ['버튼, 탭, 칸, 카드 틀을 단순한 판과 얇은 선으로 바꿨어요', '요원 최대 레벨이 보여요 (★1 300, 별마다 +150)', '피해 숫자가 한자리에 겹쳐 쌓이지 않아요', '처음 몇 분 동안 경험치를 더 많이 받아요', '안내 문구 띠를 위쪽으로 옮겼어요', '구역 이름 연출이 메뉴를 연 동안에는 나오지 않아요']],
   ['0.38.7', '11월 29일', ['수사력 강화 비용이 골드 수입에 맞게 내려갔어요 (가이드 21이 막히던 문제)', '수사력에 방탄 훈련(생명력), 약점 분석(치명타 피해)이 생기고 한 줄 목록으로 바뀌었어요', '요원 상세에 생명력, 방어력, 회피, 생명력 회복 등 능력치가 두 줄로 나와요. 방어력, 회피, 회복은 전투에 실제로 들어가요', '자리 비움 보상을 광고 보고 2배로 받을 수 있어요', '보석이 부족하면 보석 구매 창이 떠요', '작전, 임무 보상은 보상 획득 창으로 보여 줘요', '창 테두리를 단순하게 바꿨어요', '행운 돌림판이 네모 판으로 바뀌었어요', '동전 연출이 창과 메뉴를 덮지 않아요', '소환 레벨이 30까지 올라가요', '자동 호출 칸과 단추 사이를 띄웠어요']],
@@ -9014,6 +9120,45 @@ function huntHtml() {
       return syRow(icon('s_crit'), h.text.replace('{n}', h.n), `<span class="sy-bar sm"><i style="width:${100 * p / h.n}%"></i><span>${p} / ${h.n}</span></span>`, `${rwText(C.huntReward(S, i))}, 평판 +${h.rep}`,
         got ? '<span class="sy-max">완료</span>' : syBtn('hunt', ok ? '받기' : '진행 중', '', !ok, `data-i="${i}"`), got ? 'done' : ok ? 'ready' : ''); }).join('')}</div>`;
 }
+
+/* ---------- 아지트: 수사국 (세나 키우기 길드 자리, 혼자 키움) ---------- */
+function buHtml() {
+  if (!C.sysOpen(S, 'bu')) return syLock('bu');
+  const now = new Date(); const B = C.buDay(S, now), L = C.buLv(S), gc = C.buGoldCost(S);
+  const bar = L.need ? `<span class="sy-bar"><i style="width:${100 * L.cur / L.need}%"></i><span>${L.cur} / ${L.need}</span></span>` : '<span class="sy-max">최고 레벨</span>';
+  const best = B.best ? `최고 기록 ${B.best.toFixed(1)}배` : '아직 기록 없음';
+  return syHead(`수사국 Lv.${L.lv} <small class="lvcap">/ ${C.BU_MAX}</small>`, `${icon('e_badge')}<b class="sy-pt">${C.formatNum(B.coin)}</b>`, '출근, 지원금, 토벌로 공적을 쌓아 수사국 레벨을 올려요. 레벨마다 팀 공격력과 생명력이 1%씩 올라요.')
+    + `<div class="bu-lv">${bar}<em>현재 팀 공격력, 생명력 +${L.lv}%</em></div>`
+    + `<div class="sy-l">`
+    + syRow(icon('e_badge'), '출근', '하루 한 번', '공적 20, 배지 20', syBtn('buatt', B.att ? '출근 완료' : '출근하기', '', B.att), B.att ? 'done' : 'ready')
+    + syRow(icon('gold'), '골드 지원금', '하루 한 번', '공적 30, 배지 30', syBtn('budon', B.don.gold ? '완료' : '내기', B.don.gold ? '' : `${icon('gold')}${C.formatNum(gc)}`, B.don.gold || S.gold < gc, 'data-id="gold"'), B.don.gold ? 'done' : '')
+    + syRow(icon('gem'), '보석 지원금', '하루 한 번', '공적 60, 배지 60', syBtn('budon', B.don.gem ? '완료' : '내기', B.don.gem ? '' : `${icon('gem')}${C.BU_GEM_DON}`, B.don.gem, 'data-id="gem"'), B.don.gem ? 'done' : '')
+    + syRow(icon('e_boss'), '수사국 토벌', `오늘 남은 횟수 ${B.raidN} / ${C.BU_RAID_N}`, `30초 동안 근원체 체력의 몇 배를 깎았는지로 단계가 정해져요. ${best}`, syBtn('buraid', '토벌', '', B.raidN <= 0 || !!R.chal))
+    + `</div><div class="bu-tiers">${C.BU_RAID_TIERS.map((x, i) => { const r = C.buRaidReward(i + 1); return `<span class="${B.best >= x ? 'on' : ''}"><b>${i + 1}단계</b><small>${x}배</small><em>${icon('e_badge')}${r.coin} ${icon('gem')}${r.gems}</em></span>`; }).join('')}</div>`
+    + `<button class="btn ghost bu-rec" data-sy="burec">내 기록 보기</button>`
+    + `<div class="sy-h sm"><b>수사국 상점</b><span>매일 0시에 한도가 다시 채워져요</span></div><div class="sy-l">`
+    + C.BU_SHOP.map(x => { const left = C.buShopLeft(S, x.id, now), rw = x.id === 'gold' ? { gold: Math.floor(C.killGold(S.stage) * 400) } : x.rw;
+      return syRow(icon(x.id === 'gems' ? 'gem' : x.id), x.name, `오늘 ${left} / ${x.lim}`, rwText(rw), syBtn('bubuy', left > 0 ? '구매' : '매진', left > 0 ? `${icon('e_badge')}${x.cost}` : '', left <= 0 || B.coin < x.cost, `data-id="${x.id}"`), left <= 0 ? 'done' : ''); }).join('')
+    + `</div>`;
+}
+/** 내 기록 (서버 순위표 대신 혼자 쌓는 최고 기록) */
+function recHtml() {
+  const W = C.wkReset(S, new Date()), B = S.sys.bu;
+  const rows = [['s_power', '전투력', C.formatNum(teamPower())], ['e_boss', '최고 스테이지', `${Math.floor((S.stage - 1) / 10) + 1}-${(S.stage - 1) % 10 + 1}`], ['e_star', '균열 심층', `${S.tower || 0}층`],
+    ['s_atk', '모의 대련 점수', S.sys.duel.score.toLocaleString()], ['e_badge', '수사국 토벌 최고', `${(B.best || 0).toFixed(1)}배`], ['e_boss', '이번 주 토벌 누적', `${W.dmg.toFixed(1)}배`],
+    ['tix', '누적 호출', `${S.pulls.total.toLocaleString()}회`], ['e_agent', '보유 요원', `${owned().length} / ${C.HEROES.length}`]];
+  return `<h2>내 기록</h2><div class="rec-l">${rows.map(([ic, n, v]) => `<div>${icon(ic)}<span>${n}</span><b>${v}</b></div>`).join('')}</div><div class="mbtns"><button class="btn" data-close>닫기</button></div>`;
+}
+/* ---------- 작전: 주간 토벌 (세나 키우기 월드 보스 자리) ---------- */
+function wkHtml() {
+  if (!C.sysOpen(S, 'wk')) return syLock('wk');
+  const W = C.wkReset(S, new Date());
+  return syHead('주간 토벌', `오늘 남은 도전 <b class="sy-pt">${W.n} / ${C.WK_N}</b>`, '근원체에게 준 피해를 한 주 동안 모아 보상을 받아요. 피해는 근원체 체력의 몇 배인지로 세요. 월요일 0시에 새로 시작해요.')
+    + `<div class="bu-lv"><span class="sy-bar"><i style="width:${Math.min(100, 100 * W.dmg / C.WK_GOALS[C.WK_GOALS.length - 1].need)}%"></i><span>이번 주 누적 피해 ${W.dmg.toFixed(1)}배</span></span><em>한 번 최고 ${W.best.toFixed(1)}배</em></div>`
+    + `<button class="btn wk-go" data-sy="wkgo" ${W.n <= 0 || R.chal ? 'disabled' : ''}>도전</button>`
+    + `<div class="sy-l">${C.WK_GOALS.map((g, i) => { const got = W.got.includes(i), ok = W.dmg >= g.need;
+      return syRow(icon('e_boss'), `누적 피해 ${g.need}배`, '', rwText(g.rw), got ? '<span class="sy-max">완료</span>' : syBtn('wkget', ok ? '받기' : '진행 중', '', !ok, `data-i="${i}"`), got ? 'done' : ok ? 'ready' : ''); }).join('')}</div>`;
+}
 /* ---------- 임무: 수색 ---------- */
 let searchPick = null;
 function searchHtml() {
@@ -9093,6 +9238,13 @@ function syDo(b) {
     else if (a === 'aid') { const r = C.aidGive(S, id, now); sfx(r.up ? 'levelup' : 'coins', 0.6, 0.1); if (r.up) toast(`후원 레벨이 올랐어요 (Lv.${S.sys.aid.lv})`); }
     else if (a === 'food') { C.foodEat(S, id, now, S.sys.food.ad); sfx('reward', 0.6, 0.1); }
     else if (a === 'foodad') { return Ads.show('food').then(ok => { if (ok) { S.sys.food.ad = true; writeSave(); renderPanel(); } }); }
+    else if (a === 'burec') { return openModal(recHtml()); }
+    else if (a === 'buatt') { const r = C.buAttend(S, new Date()); writeSave(); renderPanel(); return showResult('gift', '출근 완료', rwTiles({ bcoin: r.coin })); }
+    else if (a === 'budon') { const r = C.buDonate(S, id, new Date()); writeSave(); renderPanel(); return showResult('gift', '지원금 완료', rwTiles({ bcoin: r.coin })); }
+    else if (a === 'bubuy') { const r = C.buBuy(S, id, new Date()); writeSave(); renderPanel(); return showResult('gift', '구매 완료', rwTiles(r)); }
+    else if (a === 'buraid') { C.buRaidCheck(S, new Date()); return startChal('braid', 'bu', 0); }
+    else if (a === 'wkgo') { C.wkCheck(S, new Date()); return startChal('wraid', 'wk', 0); }
+    else if (a === 'wkget') { const r = C.wkClaim(S, +b.dataset.i, new Date()); writeSave(); renderPanel(); return showResult('gift', '보상 획득', rwTiles(r)); }
     else if (a === 'hunt') { const r = C.huntClaim(S, +b.dataset.i, new Date()); writeSave(); renderPanel(); return showResult('gift', '보상 획득', rwTiles(r)); }
     else if (a === 'searchgo') { return openModal(searchPickHtml(id)); }
     else if (a === 'searchsend') { C.searchStart(S, id, b.dataset.h, now); modalEl.classList.remove('on'); sfx('whoosh', 0.5, 0.1); }

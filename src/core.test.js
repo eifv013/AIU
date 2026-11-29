@@ -64,7 +64,7 @@ test('성장 곡선: 후반에도 한 스테이지 진행 시간이 폭증하지
   // 한 스테이지에 필요한 레벨 수 = ln(적 체력 증가) / ln(공격력 증가)
   const L = Math.log(C.enemyHp(2) / C.enemyHp(1)) / Math.log(C.heroAtk('knight', 2, 1, 0) / C.heroAtk('knight', 1, 1, 0));
   // 스테이지당 사냥 시간 증가율 = 레벨 비용 증가^L / 경험치 증가
-  const g = Math.pow(C.heroLvCost(501) / C.heroLvCost(500), L) / (C.killExp(501) / C.killExp(500));
+  const g = Math.pow(C.heroLvCost(501) / C.heroLvCost(500), L) / (C.killExpE(501) / C.killExpE(500));   // 실제 난이도 기준
   assert.ok(g < 1.02, `스테이지마다 ${((g - 1) * 100).toFixed(1)}%씩 느려짐`);
 });
 
@@ -570,8 +570,8 @@ test('보급품: 팀이 약해도 0이 아닌 보상', () => {
   assert.ok(C.useItem(s, 'g2', 1).gold > 0); assert.ok(C.useItem(s, 'e2', 1).exp > 0);
 });
 
-test('요원 레벨: 고정 상한 없음', () => {
-  assert.equal(C.heroLvCap(1), 300); assert.equal(C.heroLvCap(5), 900);
+test('요원 최대 레벨: 별마다 200', () => {
+  assert.equal(C.heroLvCap(1), 300); assert.equal(C.heroLvCap(5), 1100); assert.equal(C.heroLvCap(C.AWAKE_STAR), 1300);
 });
 
 test('기술 성장: 별이 오를수록 기술 수치가 커지고 원본은 그대로', () => {
@@ -659,4 +659,12 @@ test('주간 토벌: 하루 3번, 한 주 누적, 단계 보상, 주가 바뀌�
   C.wkClaim(s, 0, d); C.wkClaim(s, 1, d); assert.throws(() => C.wkClaim(s, 2, d)); assert.throws(() => C.wkClaim(s, 0, d));
   C.wkReset(s, new Date(2026, 11, 1, 10));   // 다음 주 화요일
   assert.equal(s.sys.wk.dmg, 0); assert.deepEqual(s.sys.wk.got, []); assert.equal(s.sys.wk.n, C.WK_N);
+});
+
+test('실제 난이도: 400까지는 스테이지와 같고, 그 뒤로 끊김 없이 오르며 끝은 1,000 근처', () => {
+  assert.equal(C.eff(1), 1); assert.equal(C.eff(400), 400);
+  let prev = 0; for (let st = 1; st <= C.STAGE_MAX; st += 37) { const e = C.eff(st); assert.ok(e >= prev); prev = e; }
+  assert.ok(C.eff(C.STAGE_MAX) > 950 && C.eff(C.STAGE_MAX) < 1050);
+  assert.ok(C.eff(8401) - C.eff(8400) >= 10);   // 난이도 단계가 시작되면 한 번에 오름
+  assert.equal(C.enemyHp(300), C.enemyHpE(300));
 });

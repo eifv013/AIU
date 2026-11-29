@@ -272,23 +272,48 @@
   function stageLabel(stage) { return String(clampInt(stage, 1, 1e9, 1)); }
   /* 성장 곡선 (0.37.4, 진행 시뮬레이션으로 맞춤)
    * 적 체력은 스테이지마다 1.10배, 요원 공격력은 레벨마다 1.07배 → 한 스테이지에 약 1.4레벨이 필요
-   * 레벨 비용은 1.06배, 경험치 보상은 1.075배 → 한 스테이지 진행에 드는 사냥 시간이 스테이지마다 약 0.7%씩만 늘어남
+   * 레벨 비용은 1.06배, 경험치 보상은 1.07배 → 실제 난이도 1당 사냥 시간이 약 1.5%씩 늘어남 (0.39.2)
    * (예전 1.18 / 1.09 / 1.13 / 1.08 은 스테이지마다 17%씩 늘어 100스테이지 근처에서 사실상 벽이 됨) */
-  function enemyHp(stage)   { return 20 * Math.pow(1.10, clampInt(stage, 1, 1e6, 1) - 1); }
-  function enemyAtk(stage)  { return 3  * Math.pow(1.10, clampInt(stage, 1, 1e6, 1) - 1); }
+  /* 0.39.2 실제 난이도 (세나 키우기 구성에 맞춘 밸런스)
+   * 스테이지 번호(1~27,600)를 '실제 난이도' e 로 바꿔서 모든 성장 공식에 씀. 처음 400스테이지는 e = 스테이지 (예전과 같음)
+   * 그 뒤로는 한 스테이지에 오르는 난이도가 작아지고, 새 지역(+3, +4)과 난이도 단계(+15)가 시작될 때 한 번에 오름
+   *   1~400: 0 → 400 / 401~2,400: 650까지 / 2,401~8,400: 800까지 / 8,401~27,600: 1,000까지
+   * 요원 공격력은 레벨마다 1.07배라 e 1당 약 1.4레벨: e 1,000 은 각성 요원 최대 레벨(1,300)과 다른 성장을 다 모아야 닿는 끝 */
+  const EFF = (() => {
+    const out = []; let e = 0;
+    for (const r of REGIONS) {
+      let jump = 0, slope = 1;
+      if (r.i < 7) { jump = 0; slope = 1; }
+      else if (r.to <= 2400) { jump = 3; slope = 0.0725; }
+      else if (!r.tier) { jump = 4; slope = 0.015; }
+      else { jump = r.base === 0 ? 15 : 1.5; slope = 0.00385; }
+      const e0 = r.i < 7 ? r.from : e + jump, len = r.to - r.from + 1, e1 = r.i < 7 ? r.to : e0 + slope * (len - 1);
+      out.push([e0, e1]); e = e1;
+    }
+    return out;
+  })();
+  /** 스테이지 → 실제 난이도 (1부터, 소수) */
+  function eff(stage) { const s = clampInt(stage, 1, STAGE_MAX, 1), r = regionAt(s), [e0, e1] = EFF[r.i]; return r.to === r.from ? e0 : e0 + (e1 - e0) * (s - r.from) / (r.to - r.from); }
+  // E 가 붙은 것은 실제 난이도(e)를 받음. 작전, 균열 심층, 대련, 토벌처럼 세기를 직접 정하는 콘텐츠가 씀
+  function enemyHpE(e)  { return 20 * Math.pow(1.10, Math.max(1, e) - 1); }
+  function enemyAtkE(e) { return 3  * Math.pow(1.10, Math.max(1, e) - 1); }
+  function enemyHp(stage)   { return enemyHpE(eff(stage)); }
+  function enemyAtk(stage)  { return enemyAtkE(eff(stage)); }
   function bossHp(stage)    { return enemyHp(stage) * 12; }
   function bossAtk(stage)   { return enemyAtk(stage) * 3; }
 
   /** 일반 적 1마리 골드. goldLv = 현상금 협상 레벨 */
   function killGold(stage, goldLv) {
     // 스테이지마다 10%씩 (예전 15%는 80스테이지쯤 이상체 한 마리가 수사력 강화 몇 번 값이라 너무 많았음)
-    return 3 * Math.pow(1.08, clampInt(stage, 1, 1e6, 1) - 1) * goldMult(goldLv);
+    return killGoldE(eff(stage), goldLv);
   }
+  function killGoldE(e, goldLv) { return 3 * Math.pow(1.08, Math.max(1, e) - 1) * goldMult(goldLv); }
   function bossGold(stage, goldLv) { return killGold(stage, goldLv) * 10; }
   /** 요원 경험치 (요원 레벨업 재화, 세나 키우기 영웅 경험치와 같음). 골드는 훈련소에만 씀 */
   // 스테이지마다 8%씩 (예전 15%는 이상체 한 마리가 요원 1레벨 값이었음)
   // 0.38.8: 3 → 5. 처음 몇 분 동안 요원 강화 가이드가 1분에 1레벨꼴로 느렸음 (세나 키우기는 초반 강화가 빠름)
-  function killExp(stage) { return 5 * Math.pow(1.075, clampInt(stage, 1, 1e6, 1) - 1); }
+  function killExpE(e) { return 5 * Math.pow(1.07, Math.max(1, e) - 1); }   // 0.39.2: 1.075 → 1.07 (진행 시뮬레이션: 30일 3,200 / 90일 7,800 / 1년 18,000스테이지)
+  function killExp(stage) { return killExpE(eff(stage)); }
   function bossExp(stage) { return killExp(stage) * 10; }
 
   /* ---------- 4. 성장 공식 ---------- */
@@ -353,7 +378,7 @@
   /** 요원 레벨 상한: ★1 100, 별마다 +50 (★5 300, 각성 350). 초반 스테이지는 막지 않고, 후반에 승급이 필요해지게 */
   // 고정 상한은 후반에 스테이지를 막아서 없앰 (레벨 비용이 점점 커지는 것으로 속도를 조절). 함수는 남겨 둠
   // 0.38.7: 최대 레벨을 다시 둠 (세나 키우기처럼 'Lv.213 / 450'으로 끝이 보이게). 넉넉하게 ★1 300, 별마다 +150 (★5 900, 각성 1,050)
-  function heroLvCap(stars) { return 300 + 150 * (clampInt(stars, 1, AWAKE_STAR, 1) - 1); }
+  function heroLvCap(stars) { return 300 + 200 * (clampInt(stars, 1, AWAKE_STAR, 1) - 1); }   // ★1 300, ★5 1,100, 각성 1,300
   function heroLvCost(lv) { return Math.floor(300 * Math.pow(1.06, clampInt(lv, 1, 1e6, 1) - 1)); }
 
   /** lv 에서 n 단계 올리는 총 비용 */
@@ -840,8 +865,8 @@
   /** 출동 보상: 현상수배는 그 스테이지 근원체 골드 15번 분, 단서 추적은 호출권 15 + 단계당 5 */
   function dungeonReward(id, lv, goldLv) {
     const d = dungeonById(id), L = clampInt(lv, 1, 1e5, 1);
-    if (d.reward === 'gold') return { gold: Math.floor(bossGold(dungeonStage(id, L), goldLv) * 15) };
-    if (d.reward === 'exp') return { exp: Math.floor(bossExp(dungeonStage(id, L)) * 15) };
+    if (d.reward === 'gold') return { gold: Math.floor(killGoldE(dungeonStage(id, L), goldLv) * 150) };
+    if (d.reward === 'exp') return { exp: Math.floor(killExpE(dungeonStage(id, L)) * 150) };
     return { tix: 15 + 5 * L };
   }
   /** 균열 심층 f 층이 스테이지 몇만큼 센지, 처음 돌파 보상 (5층마다 정예 호출권, 10층마다 보석 200) */
@@ -851,8 +876,8 @@
     return { gems: F % 10 === 0 ? 200 : 30, ptix: F % 5 === 0 ? 1 : 0 };
   }
   /** 출동 근원체 체력, 공격력 (일반 근원체와 같은 공식) */
-  function chalHp(stageEq) { return bossHp(stageEq); }
-  function chalAtk(stageEq) { return bossAtk(stageEq); }
+  function chalHp(e) { return enemyHpE(e) * 12; }   // 작전 근원체: e 는 실제 난이도
+  function chalAtk(e) { return enemyAtkE(e) * 3; }
   /* ---------- 수사 수첩: 구역을 넘을 때마다 열리는 콘텐츠와 달성 보상 (세나 키우기 나침반처럼) ---------- */
   const ROADMAP = [   // 0.39.1: 지역 경계(세나 키우기 구성)에 맞춤
     { id: 'p4',  name: '출전 칸 4 열림',   stage: 11,  rw: { tix: 10 } },
@@ -1637,9 +1662,9 @@
     { id: 'gold', name: '현상금 감각', stat: 'gold', per: 0.02, max: 100 },
   ];
   /** 받은 특성 포인트: 스테이지 51부터 2스테이지마다 1 */
-  function traitPoints(state) { return Math.max(0, Math.floor(((state.stage || 1) - SYS_OPEN.trait) / 2) + (sysOpen(state, 'trait') ? 1 : 0)); }
+  function traitPoints(state) { return Math.max(0, Math.floor((eff(state.stage || 1) - SYS_OPEN.trait) / 2) + (sysOpen(state, 'trait') ? 1 : 0)); }   // 실제 난이도 기준 (스테이지가 2만을 넘어도 포인트가 넘치지 않게)
   function traitSpent(state) { return TRAITS.reduce((a, t) => a + (state.sys.trait[t.id] || 0), 0); }
-  function traitLeft(state) { return traitPoints(state) - traitSpent(state); }
+  function traitLeft(state) { return Math.max(0, traitPoints(state) - traitSpent(state)); }   // 예전 저장에서 이미 더 쓴 포인트는 그대로 둠
   function traitUp(state, id, n = 1) {
     const t = TRAITS.find(x => x.id === id); if (!t) throw new Error('알 수 없는 특성');
     if (!sysOpen(state, 'trait')) throw new RangeError(`스테이지 ${SYS_OPEN.trait} 달성 시 열려요`);
@@ -1677,7 +1702,7 @@
   function gearRollGrade(stage, rng) { const r = rng(), up = Math.min(0.5, stage / 2000); return r < 0.02 + up * 0.1 ? 4 : r < 0.08 + up * 0.3 ? 3 : r < 0.25 + up * 0.4 ? 2 : r < 0.6 ? 1 : 0; }
   function gearDrop(state, rng = Math.random) {
     if (!sysOpen(state, 'gear')) return null;
-    const slot = GEAR[Math.floor(rng() * GEAR.length)].id, grade = gearRollGrade(state.stage, rng), stat = GEAR_OPT[Math.floor(rng() * GEAR_OPT.length)];
+    const slot = GEAR[Math.floor(rng() * GEAR.length)].id, grade = gearRollGrade(eff(state.stage), rng), stat = GEAR_OPT[Math.floor(rng() * GEAR_OPT.length)];
     const it = { u: (state.sys.gearN = (state.sys.gearN || 0) + 1), slot, grade, opt: stat, ov: Math.round(GEAR_OPT_V[stat] * (grade + 1) * (0.8 + rng() * 0.4) * 1000) / 1000 };
     // 빈 칸이거나 더 좋은 등급이면 바로 장착 (예전 장비는 보관함으로)
     const cur = gearEquipped(state, slot);
@@ -1837,7 +1862,7 @@
   const SPEC_KEYS = 2;
   function specReq(state, lv) { return Math.floor(corePowerAt(lv * 5)); }   // n단계 = 스테이지 5n 근원체를 잡을 만한 전투력
   /** 스테이지 기준 표준 전투력 (적 체력에 맞춘 값) */
-  function corePowerAt(stage) { return Math.floor(enemyHp(stage) * 3); }
+  function corePowerAt(e) { return Math.floor(enemyHpE(e) * 3); }
   function specKeys(state, now) { const k = dayKey(toDate(now)); if (state.sys.spec.day !== k) { state.sys.spec.day = k; state.sys.spec.keys = { shard: SPEC_KEYS, elite: SPEC_KEYS }; } return state.sys.spec.keys; }
   function specReward(state, id, lv) {
     if (id === 'elite') return { ptix: 1 + Math.floor(lv / 25) };   // 정예 호출권은 과금 재화와 바로 이어져서 적게
@@ -1887,7 +1912,7 @@
   /** 상대 세 팀: 내 전투력의 85%, 100%, 120% */
   function duelFoes(state) { const p = Math.max(1, corePower(state)), s = state.sys.duel.score; return [0.85, 1, 1.2].map((m, i) => ({ i, name: DUEL_TEAMS[(Math.floor(s / 50) + i) % DUEL_TEAMS.length], pw: Math.floor(p * m), pts: [10, 20, 35][i] })); }
   /** 대련 상대의 전투력 → 같은 세기의 스테이지 (실제 전투에 씀) */
-  function duelStage(state, i) { const m = [0.85, 1, 1.2][i] || 1; return Math.max(1, (state.stage || 1) - 1 + Math.round(Math.log(m) / Math.log(1.1))); }   // 내가 깬 스테이지 기준으로 상대 세기
+  function duelStage(state, i) { const m = [0.85, 1, 1.2][i] || 1; return Math.max(1, eff(state.stage || 1) - 1 + Math.log(m) / Math.log(1.1)); }   // 내가 깬 스테이지 기준으로 상대 세기
   function duelCheck(state, now) { if (!sysOpen(state, 'duel')) throw new RangeError(`스테이지 ${SYS_OPEN.duel} 달성 시 열려요`); if (duelKeys(state, now) <= 0) throw new RangeError('오늘 대련 횟수를 다 썼어요'); }
   /** 대련 결과 반영 (실제 전투 결과) */
   function duelResult(state, i, win, now) {
@@ -2114,7 +2139,7 @@
 
   const Core = {
     HEROES, TYPES, STARTER_IDS, partyIds, partySlots, toggleParty, swapParty, UPGRADES, CONST, CRIT_DMG,
-    isNum, clampInt, formatNum, formatDuration, heroById, upgradeById, REGIONS, STAGE_MAX, regionAt, ZONE_TIERS,
+    isNum, clampInt, formatNum, formatDuration, heroById, upgradeById, REGIONS, STAGE_MAX, regionAt, ZONE_TIERS, eff, enemyHpE, enemyAtkE, killGoldE, killExpE,
     DAILY_MS, dailyMsClaim, AWAKE_STAR, AWAKE_NEED, maxStars, heroGrade, gemTotal, spendGems, FIRST_PAY, firstPayStart, firstPayReady, firstPayClaim, WEEKLY, MONTHLY, REPEAT, MPASS, MPASS_PRICE, misReset, misClaim, misReadyCount, repeatReady, mpassClaim, mpassReady, weekKey, monthKey, PASS, PASS_PRICE, passClaim, passReady, PASSES, pxVal, pxClaim, pxReady, pxBuy, giveReward, SHOP, shopCount, shopBuy, AD_BUFF_MS, adBuffOn, switchPreset, SYNERGY, synergy, ITEMS, useItem, MAILS, mailClaim, codexNext, codexClaim, ROADMAP, roadClaim, roadReady, stageLabel, killExp, bossExp, enemyHp, enemyAtk, bossHp, bossAtk, killGold, bossGold,
     atkMult, goldMult, critChance, starMult, heroAtk, heroHp, heroDps,
     SYS_OPEN, sysOpen, corePower, corePowerAt, TRAITS, traitPoints, traitSpent, traitLeft, traitUp, traitReset, GEAR, GEAR_TIER, gearTier, GEAR_GRADES, GEAR_MUL, GEAR_INV_MAX, gearDrop, gearEquipped, gearEquip, gearScrap, gearScrapValue, gearSlotBonus, gearCost, gearUp, gearVal,

@@ -24,12 +24,15 @@ test('formatDuration', () => {
   assert.equal(C.formatDuration(-1), '0초');
 });
 
-test('stageLabel: 10스테이지마다 챕터 증가', () => {
-  assert.equal(C.stageLabel(1), '1-1');
-  assert.equal(C.stageLabel(10), '1-10');
-  assert.equal(C.stageLabel(11), '2-1');
-  assert.equal(C.stageLabel(0), '1-1');
-  assert.equal(C.stageLabel('x'), '1-1');
+test('스테이지 번호와 지역 (세나 키우기 구성)', () => {
+  assert.equal(C.stageLabel(1), '1'); assert.equal(C.stageLabel(161), '161'); assert.equal(C.stageLabel('x'), '1');
+  const L = [30, 40, 50, 60, 70, 70, 80]; let at = 1;
+  for (let i = 0; i < 7; i++) { const r = C.regionAt(at); assert.equal(r.from, at); assert.equal(r.to, at + L[i] - 1); assert.equal(r.base, i); at += L[i]; }
+  assert.equal(C.regionAt(401).base, 0); assert.equal(C.regionAt(2400).base, 6);
+  assert.equal(C.regionAt(2401).base, 7); assert.equal(C.regionAt(2401).to, 2800);
+  assert.equal(C.regionAt(8401).tier, '어려움'); assert.equal(C.regionAt(C.STAGE_MAX).tier, '태초');
+  // 빈틈 없이 이어짐
+  for (let i = 1; i < C.REGIONS.length; i++) assert.equal(C.REGIONS[i].from, C.REGIONS[i - 1].to + 1);
 });
 
 test('적 체력과 골드는 스테이지마다 증가', () => {
@@ -114,7 +117,7 @@ test('sanitize: 손상, 조작 데이터 복구', () => {
   }, 1);
   assert.equal(s.gold, 0);
   assert.equal(s.gems, C.CONST.START_GEMS);
-  assert.equal(s.stage, 1e6);
+  assert.equal(s.stage, C.STAGE_MAX);   // 0.39.1: 마지막 스테이지까지만
   assert.equal(s.kills, C.CONST.WAVE_KILLS);
   assert.equal(s.heroes.mage.owned, true);            // 시작 요원(블레이즈)은 항상 보유
   assert.equal(s.heroes.mage.lv, 1);
@@ -333,11 +336,11 @@ test('경험치: 처치, 오프라인, 모의 훈련으로 쌓이고 저장 검�
 test('수사 수첩: 단계 도달 전에는 못 받고, 한 번만 받음', () => {
   const s = C.newState(0);
   assert.equal(C.roadClaim(s, 'z2'), null);
-  s.stage = 11; const g = s.gems;
+  s.stage = 31; const g = s.gems;
   assert.deepEqual(C.roadClaim(s, 'z2'), { gems: 100 });
   assert.equal(s.gems, g + 100);
   assert.equal(C.roadClaim(s, 'z2'), null);
-  assert.equal(C.roadReady(s).map(r => r.id).join(), 'p4');
+  assert.equal(C.roadReady(s).map(r => r.id).join(), 'p4,p5');
   const t = C.sanitize(JSON.parse(JSON.stringify({ ...s, face: 'mage', unl: ['z2', 'x'] })), 0);
   assert.deepEqual(t.unl, ['z2']); assert.equal(t.face, 'mage');
 });

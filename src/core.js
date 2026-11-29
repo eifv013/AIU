@@ -247,11 +247,29 @@
 
   /* ---------- 3. 스테이지 / 적 ---------- */
 
-  /** 스테이지 번호(1부터) → "1-3" 형식 */
-  function stageLabel(stage) {
-    const s = clampInt(stage, 1, 1e9, 1);
-    return `${Math.floor((s - 1) / 10) + 1}-${((s - 1) % 10) + 1}`;
+  /* 지역 (0.39.1, 세나 키우기 스테이지 구성을 따라 함)
+   * - 1~2,400: 기본 일곱 지역이 30, 40, 50, 60, 70, 70, 80스테이지씩 (한 바퀴 400) 여섯 바퀴
+   * - 2,401~8,400: 새 지역 다섯 곳이 400스테이지씩 세 번
+   * - 8,401~27,600: 열두 지역 모두 400스테이지씩, 어려움 → 초월 → 신화 → 태초 단계
+   * 마지막(STAGE_MAX)에 닿으면 다음 업데이트에서 늘림 (세나처럼 '스테이지 최대 레벨 확장')
+   * base: 게임 화면의 지역 그림, 이름 번호 (THEMES 0~11) */
+  const ZONE_LEN = [30, 40, 50, 60, 70, 70, 80], ZONE_TIERS = ['어려움', '초월', '신화', '태초'];
+  const REGIONS = (() => {
+    const r = []; let at = 1; const add = (base, len, tier = '') => { r.push({ i: r.length, base, tier, from: at, to: at + len - 1 }); at += len; };
+    for (let c = 0; c < 6; c++) ZONE_LEN.forEach((len, b) => add(b, len));
+    for (let b = 7; b < 12; b++) for (let k = 0; k < 3; k++) add(b, 400);
+    for (const t of ZONE_TIERS) for (let b = 0; b < 12; b++) add(b, 400, t);
+    return r;
+  })();
+  const STAGE_MAX = REGIONS[REGIONS.length - 1].to;
+  /** 스테이지가 속한 지역 */
+  function regionAt(stage) {
+    const s = clampInt(stage, 1, STAGE_MAX, 1); let lo = 0, hi = REGIONS.length - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (REGIONS[m].to < s) lo = m + 1; else hi = m; }
+    return REGIONS[lo];
   }
+  /** 스테이지 번호 표시: 세나 키우기처럼 번호 그대로 */
+  function stageLabel(stage) { return String(clampInt(stage, 1, 1e9, 1)); }
   /* 성장 곡선 (0.37.4, 진행 시뮬레이션으로 맞춤)
    * 적 체력은 스테이지마다 1.10배, 요원 공격력은 레벨마다 1.07배 → 한 스테이지에 약 1.4레벨이 필요
    * 레벨 비용은 1.06배, 경험치 보상은 1.075배 → 한 스테이지 진행에 드는 사냥 시간이 스테이지마다 약 0.7%씩만 늘어남
@@ -836,16 +854,20 @@
   function chalHp(stageEq) { return bossHp(stageEq); }
   function chalAtk(stageEq) { return bossAtk(stageEq); }
   /* ---------- 수사 수첩: 구역을 넘을 때마다 열리는 콘텐츠와 달성 보상 (세나 키우기 나침반처럼) ---------- */
-  const ROADMAP = [
-    { id: 'z2',  name: '안개 항구 진입',   stage: 11,  rw: { gems: 100 } },
+  const ROADMAP = [   // 0.39.1: 지역 경계(세나 키우기 구성)에 맞춤
     { id: 'p4',  name: '출전 칸 4 열림',   stage: 11,  rw: { tix: 10 } },
-    { id: 'z3',  name: '네온 유흥가 진입', stage: 21,  rw: { gems: 150 } },
     { id: 'p5',  name: '출전 칸 5 열림',   stage: 21,  rw: { ptix: 1 } },
-    { id: 'z4',  name: '빗속 뒷골목 심층', stage: 31,  rw: { gems: 200 } },
-    { id: 'z5',  name: '안개 항구 심층',   stage: 41,  rw: { tix: 20 } },
+    { id: 'z2',  name: '안개 항구 진입',   stage: 31,  rw: { gems: 100 } },
     { id: 'case', name: '사건 도감 열림',  stage: 51,  rw: { ptix: 2 } },
-    { id: 'z8',  name: '네온 유흥가 심층', stage: 81,  rw: { gems: 300 } },
+    { id: 'z3',  name: '네온 유흥가 진입', stage: 71,  rw: { gems: 150 } },
+    { id: 'z4',  name: '폐쇄된 지하철역 진입', stage: 121, rw: { gems: 200 } },
     { id: 'dress', name: '복장 도감 열림', stage: 121, rw: { ptix: 3 } },
+    { id: 'z5',  name: '버려진 병원 진입', stage: 181, rw: { tix: 20 } },
+    { id: 'z8',  name: '빗물 하수도 진입', stage: 251, rw: { gems: 300 } },
+    { id: 'z9',  name: '불 꺼진 백화점 진입', stage: 321, rw: { gems: 300 } },
+    { id: 'z10', name: '두 번째 순찰 시작', stage: 401, rw: { ptix: 3 } },
+    { id: 'z11', name: '재개발 구역 진입', stage: 2401, rw: { gems: 500 } },
+    { id: 'z12', name: '어려움 단계 시작', stage: 8401, rw: { ptix: 5 } },
   ];
   /* 요원 도감: 요원 레벨 10마다 한 번씩 보석 (세나 키우기 영웅 도감 달성 보상처럼) */
   const CODEX_STEP = 10, CODEX_TIERS = 10;
@@ -1170,7 +1192,7 @@
     s.gold   = isNum(raw.gold) && raw.gold >= 0 ? raw.gold : 0;
     s.exp    = isNum(raw.exp) && raw.exp >= 0 ? raw.exp : CONST.START_EXP;
     s.gems   = isNum(raw.gems) && raw.gems >= 0 ? Math.floor(raw.gems) : base.gems;
-    s.stage  = clampInt(raw.stage, 1, 1e6, 1);
+    s.stage  = clampInt(raw.stage, 1, STAGE_MAX, 1);
     s.kills  = clampInt(raw.kills, 0, CONST.WAVE_KILLS, 0);
     s.farming = raw.farming === true;
     if (raw.q && typeof raw.q === 'object') {
@@ -2092,7 +2114,7 @@
 
   const Core = {
     HEROES, TYPES, STARTER_IDS, partyIds, partySlots, toggleParty, swapParty, UPGRADES, CONST, CRIT_DMG,
-    isNum, clampInt, formatNum, formatDuration, heroById, upgradeById,
+    isNum, clampInt, formatNum, formatDuration, heroById, upgradeById, REGIONS, STAGE_MAX, regionAt, ZONE_TIERS,
     DAILY_MS, dailyMsClaim, AWAKE_STAR, AWAKE_NEED, maxStars, heroGrade, gemTotal, spendGems, FIRST_PAY, firstPayStart, firstPayReady, firstPayClaim, WEEKLY, MONTHLY, REPEAT, MPASS, MPASS_PRICE, misReset, misClaim, misReadyCount, repeatReady, mpassClaim, mpassReady, weekKey, monthKey, PASS, PASS_PRICE, passClaim, passReady, PASSES, pxVal, pxClaim, pxReady, pxBuy, giveReward, SHOP, shopCount, shopBuy, AD_BUFF_MS, adBuffOn, switchPreset, SYNERGY, synergy, ITEMS, useItem, MAILS, mailClaim, codexNext, codexClaim, ROADMAP, roadClaim, roadReady, stageLabel, killExp, bossExp, enemyHp, enemyAtk, bossHp, bossAtk, killGold, bossGold,
     atkMult, goldMult, critChance, starMult, heroAtk, heroHp, heroDps,
     SYS_OPEN, sysOpen, corePower, corePowerAt, TRAITS, traitPoints, traitSpent, traitLeft, traitUp, traitReset, GEAR, GEAR_TIER, gearTier, GEAR_GRADES, GEAR_MUL, GEAR_INV_MAX, gearDrop, gearEquipped, gearEquip, gearScrap, gearScrapValue, gearSlotBonus, gearCost, gearUp, gearVal,

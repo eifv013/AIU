@@ -443,6 +443,20 @@
   /* 승급 조각: 등급마다 얼마나 자주 나오는지에 맞춰 다르게 (희귀는 흔하니 많이, 전설은 드무니 적게).
    * 세나 계열처럼 전설을 같은 전설 수십 장으로 키우게 하지 않음 */
   const STAR_NEED = { 희귀: [10, 30, 80, 200], 영웅: [5, 15, 40, 100], 전설: [2, 4, 8, 15] }   // 전설도 승급마다 복사본이 꽤 필요 (예전 1,2,3,5는 너무 쉬웠음);
+  /* 한계 돌파 (0.39.3, 후반 성장): 별을 끝까지 올린 요원이 조각으로 10단계까지 더 올림
+   * 단계마다 그 요원 최대 레벨 +100, 그리고 팀 공격력과 생명력 +1% (모든 요원의 단계 합) */
+  const LB_MAX = 10, LB_BASE = { 희귀: 30, 영웅: 20, 전설: 10 };
+  function lbNeed(lb, grade) { return (LB_BASE[grade] || 30) + 5 * clampInt(lb, 0, LB_MAX, 0); }
+  /** 요원 최대 레벨 (별 + 한계 돌파) */
+  function heroCap(d) { return heroLvCap(d.stars) + 100 * (d.lb || 0); }
+  function lbUp(state, id) {
+    const h = heroById(id), d = state.heroes[id];
+    if (!h || !d || !d.owned) throw new RangeError('보유한 요원만 돌파할 수 있어요');
+    if (d.stars < maxStars(h.grade)) throw new RangeError('별을 끝까지 올려야 한계 돌파를 할 수 있어요');
+    const lb = d.lb || 0; if (lb >= LB_MAX) throw new RangeError('한계 돌파를 끝까지 했어요');
+    const need = lbNeed(lb, h.grade); if (d.shards < need) throw new RangeError('조각이 부족해요');
+    d.shards -= need; d.lb = lb + 1; return d.lb;
+  }
   function starNeed(stars, grade = '희귀') {
     const mx = maxStars(grade), s = clampInt(stars, 1, mx, 1);
     if (s >= mx) return Infinity;
@@ -1299,6 +1313,7 @@
           lv: clampInt(r.lv, 1, 1e6, 1),
           stars: clampInt(r.stars, 1, maxStars(h.grade), 1),
           shards: clampInt(r.shards, 0, 1e6, 0),
+          lb: clampInt(r.lb, 0, LB_MAX, 0),
         };
       }
     }
@@ -2122,13 +2137,14 @@
   }
   /** 새 콘텐츠가 주는 능력치 (statBonus 출처) */
   function sysBonus(state, now = Date.now()) {
-    const o = { 특성: {}, 장비: {}, 연구: {}, 후원: {}, 수사국: {}, 아지트: {}, 평판: {}, 파트너: {}, 유물: {}, '봉인 파편': {} }, Y = state.sys; if (!Y) return o;
+    const o = { 특성: {}, 장비: {}, 연구: {}, 후원: {}, 수사국: {}, '한계 돌파': {}, 아지트: {}, 평판: {}, 파트너: {}, 유물: {}, '봉인 파편': {} }, Y = state.sys; if (!Y) return o;
     const add = (g, k, v) => { if (v) g[k] = (g[k] || 0) + v; };
     for (const t of TRAITS) add(o.특성, t.stat, t.per * (Y.trait[t.id] || 0));
     for (const g of GEAR) { const b = gearSlotBonus(state, g.id); for (const k in b) add(o.장비, k, b[k]); }
     for (const l of LABS) add(o.연구, l.stat, l.per * (Y.lab.lv[l.id] || 0));
     add(o.후원, 'atk', 0.02 * Y.aid.lv); add(o.후원, 'hp', 0.02 * Y.aid.lv);
     if (Y.bu) { const bl = buLv(state).lv; add(o.수사국, 'atk', 0.01 * bl); add(o.수사국, 'hp', 0.01 * bl); }
+    { let lb = 0; for (const h of HEROES) { const d = state.heroes[h.id]; if (d && d.owned) lb += d.lb || 0; } add(o['한계 돌파'], 'atk', 0.01 * lb); add(o['한계 돌파'], 'hp', 0.01 * lb); }
     const f = foodOn(state, now); if (f) add(o.아지트, f.stat, f.v);
     add(o.평판, 'gold', 0.01 * repLv(state)); add(o.평판, 'atk', 0.01 * repLv(state));
     for (const p of PETS) { const w = Y.pet.own[p.id]; if (w) add(o.파트너, p.stat, petVal(p.id, w.lv, w.plv) * (Y.pet.eq === p.id ? 1 : 0.1)); }
@@ -2139,7 +2155,7 @@
 
   const Core = {
     HEROES, TYPES, STARTER_IDS, partyIds, partySlots, toggleParty, swapParty, UPGRADES, CONST, CRIT_DMG,
-    isNum, clampInt, formatNum, formatDuration, heroById, upgradeById, REGIONS, STAGE_MAX, regionAt, ZONE_TIERS, eff, enemyHpE, enemyAtkE, killGoldE, killExpE,
+    isNum, clampInt, formatNum, formatDuration, heroById, upgradeById, LB_MAX, lbNeed, heroCap, lbUp, REGIONS, STAGE_MAX, regionAt, ZONE_TIERS, eff, enemyHpE, enemyAtkE, killGoldE, killExpE,
     DAILY_MS, dailyMsClaim, AWAKE_STAR, AWAKE_NEED, maxStars, heroGrade, gemTotal, spendGems, FIRST_PAY, firstPayStart, firstPayReady, firstPayClaim, WEEKLY, MONTHLY, REPEAT, MPASS, MPASS_PRICE, misReset, misClaim, misReadyCount, repeatReady, mpassClaim, mpassReady, weekKey, monthKey, PASS, PASS_PRICE, passClaim, passReady, PASSES, pxVal, pxClaim, pxReady, pxBuy, giveReward, SHOP, shopCount, shopBuy, AD_BUFF_MS, adBuffOn, switchPreset, SYNERGY, synergy, ITEMS, useItem, MAILS, mailClaim, codexNext, codexClaim, ROADMAP, roadClaim, roadReady, stageLabel, killExp, bossExp, enemyHp, enemyAtk, bossHp, bossAtk, killGold, bossGold,
     atkMult, goldMult, critChance, starMult, heroAtk, heroHp, heroDps,
     SYS_OPEN, sysOpen, corePower, corePowerAt, TRAITS, traitPoints, traitSpent, traitLeft, traitUp, traitReset, GEAR, GEAR_TIER, gearTier, GEAR_GRADES, GEAR_MUL, GEAR_INV_MAX, gearDrop, gearEquipped, gearEquip, gearScrap, gearScrapValue, gearSlotBonus, gearCost, gearUp, gearVal,

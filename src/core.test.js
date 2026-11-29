@@ -668,3 +668,14 @@ test('실제 난이도: 400까지는 스테이지와 같고, 그 뒤로 끊김 �
   assert.ok(C.eff(8401) - C.eff(8400) >= 10);   // 난이도 단계가 시작되면 한 번에 오름
   assert.equal(C.enemyHp(300), C.enemyHpE(300));
 });
+
+test('한계 돌파: 별을 끝까지 올려야 하고, 단계마다 최대 레벨 +100, 팀 능력치 +1%', () => {
+  const s = C.newState(); const h = C.HEROES.find(x => x.grade === '전설'); const d = s.heroes[h.id];
+  d.owned = true; d.shards = 1000; d.stars = 3;
+  assert.throws(() => C.lbUp(s, h.id));
+  d.stars = C.maxStars(h.grade); const cap0 = C.heroCap(d);
+  C.lbUp(s, h.id); assert.equal(d.lb, 1); assert.equal(C.heroCap(d), cap0 + 100); assert.equal(d.shards, 1000 - C.lbNeed(0, h.grade));
+  assert.ok(Math.abs(C.sysBonus(s)['한계 돌파'].atk - 0.01) < 1e-9);
+  d.lb = C.LB_MAX; assert.throws(() => C.lbUp(s, h.id));
+  const t = C.sanitize(JSON.parse(JSON.stringify(s))); assert.equal(t.heroes[h.id].lb, C.LB_MAX);
+});
